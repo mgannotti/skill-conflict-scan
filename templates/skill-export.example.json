@@ -1,0 +1,28 @@
+{
+  "skills": [
+    {
+      "name": "brief-builder",
+      "description": "Builds an evidence-grounded executive brief from approved files and notes. Trigger when the user says \"build a brief\", \"executive summary\", or \"leadership update\"."
+    },
+    {
+      "name": "briefing-composer",
+      "description": "Composes an evidence-grounded executive briefing from approved notes and files. Trigger when the user says \"build a brief\", \"leadership update\", or \"exec briefing\"."
+    },
+    {
+      "name": "ticket-router",
+      "description": "Routes an incoming support ticket to the right queue based on its content. Trigger when the user says \"route this ticket\" or \"triage the queue\"."
+    },
+    {
+      "name": "quick-helper",
+      "description": "General assistant behaviour. Trigger when the user says \"help\", \"check\", or \"go\"."
+    },
+    {
+      "name": "ticket-router",
+      "description": "Duplicate name on purpose, to demonstrate collision detection."
+    },
+    {
+      "name": "silent-utility",
+      "description": ""
+    }
+  ]
+}

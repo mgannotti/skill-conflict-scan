@@ -1,0 +1,33 @@
+{
+  "cloud_writes": false,
+  "description": "Detect overlapping trigger phrases and descriptions across installed skills.",
+  "distribution": "standalone",
+  "engine": "scripts/skill_conflict_scan.py",
+  "entrypoint": "SKILL.md",
+  "exit_codes": {
+    "0": "pass",
+    "1": "review",
+    "2": "block",
+    "3": "evidence error"
+  },
+  "input": "A skills directory, or a JSON export of the installed skill list.",
+  "name": "skill-conflict-scan",
+  "network_required": false,
+  "outputs": [
+    "skill-conflict-scan.json",
+    "skill-conflict-scan.md",
+    "skill-conflict-scan.html"
+  ],
+  "runtime": {
+    "python": ">=3.10",
+    "third_party_packages": []
+  },
+  "schemas": {
+    "output": "references/report-schema.json"
+  },
+  "sends_messages": false,
+  "source_pack": "scout-agentops-kit",
+  "template": "templates/skill-export.example.json",
+  "tests": "tests/test_skill_conflict_scan.py",
+  "version": "1.0.0"
+}
