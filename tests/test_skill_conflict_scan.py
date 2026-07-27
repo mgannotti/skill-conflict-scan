@@ -178,3 +178,52 @@ class TestCli:
                          "--outdir", str(tmp_path / "o"), "--quiet"])
         assert code == 0
         assert (tmp_path / "o" / "skill-conflict-scan.md").is_file()
+
+
+class TestRealSkillLibrary:
+    """Regression: against a real 61-skill library v1.0.0 produced 13 high-severity
+    trigger collisions, effectively all false.
+
+    Two causes: slash commands were harvested from the whole body including
+    prohibitions ("Never invoke /image"), and any quoted string became a trigger,
+    so path placeholders and bare function words were reported as contested.
+    """
+
+    def test_a_prohibited_command_is_not_claimed(self):
+        body = ("---\nname: demo-scenario-factory\n---\n"
+                "Build fictitious demo packs.\n"
+                "- Never invoke `/image`, `/vids`, `/clipchamp`, browser, M365, mail, or Teams.\n")
+        triggers = scs.extract_triggers(body, "demo-scenario-factory")
+        assert "/image" not in triggers
+        assert "/clipchamp" not in triggers
+
+    def test_a_cross_reference_is_not_a_claim(self):
+        body = "Do **not** trigger for: video (use `/vids` or `/clipchamp`), diagrams, or charts."
+        assert scs.extract_triggers(body, "image") == []
+
+    def test_a_skill_still_claims_its_own_command(self):
+        body = "# Clipchamp\nTrigger when the user says /clipchamp or asks to edit a video."
+        assert "/clipchamp" in scs.extract_triggers(body, "clipchamp")
+
+    def test_declared_trigger_phrases_are_still_extracted(self):
+        body = ('Trigger when the user says "review my changes", "review this PR", '
+                'or runs /code-review.')
+        triggers = scs.extract_triggers(body, "code-review")
+        assert "review my changes" in triggers
+        assert "/code-review" in triggers
+
+    def test_trigger_whenever_phrasing_is_recognized(self):
+        body = 'Trigger whenever a .pdf file is the input, or the user mentions "extract from pdf".'
+        assert "extract from pdf" in scs.extract_triggers(body, "pdf")
+
+    def test_quoted_values_are_not_triggers(self):
+        body = ('Trigger when the user says "run the audit". '
+                'Write results to "<local-workspace>\\evidence.json" using mode "healthcare-organization".')
+        triggers = scs.extract_triggers(body, "audit-evidence-pack")
+        assert "run the audit" in triggers
+        for value in ("<local-workspace>", "<local-workspace>\\evidence.json", "healthcare-organization"):
+            assert value not in triggers
+
+    def test_bare_function_words_are_not_triggers(self):
+        body = 'Trigger when the user says "what" or "the".'
+        assert scs.extract_triggers(body, "diff") == []

@@ -20,7 +20,7 @@ from typing import Any, Iterable
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
-from scoutkit import Finding, Report, Severity, read_json, read_text  # noqa: E402
+from scoutkit import Finding, Report, Severity, mask_prohibitions, read_json, read_text  # noqa: E402
 from scoutkit.cli import run  # noqa: E402
 from scoutkit.io import EvidenceError  # noqa: E402
 
@@ -39,13 +39,28 @@ GENERIC_TRIGGERS = frozenset({
 })
 
 _TRIGGER_SENTENCE = re.compile(
-    r"(?:trigger(?:s)?\s+(?:when|include|on)|use\s+(?:this\s+)?when|invoke\s+when|applies\s+when)\b(.*?)(?:\.|$)",
-    re.IGNORECASE | re.DOTALL,
+    r"(?:trigger(?:s|ed)?\s*(?::|when(?:ever)?\b|include(?:s)?\b|on\b)"
+    r"|use\s+(?:this\s+(?:skill\s+)?)?when(?:ever)?\b"
+    r"|invoke\s+when(?:ever)?\b|applies\s+when(?:ever)?\b"
+    r"|user\s+(?:says|mentions|asks|writes)\b"
+    r"|run\s+it\s+with\b)"
+    # The clause plus any wrapped continuation lines, stopping at a blank line.
+    r"([^\n]*(?:\n(?!\s*\n)[^\n]*){0,4})",
+    re.IGNORECASE,
 )
 _QUOTED = re.compile(r"[\"“”']([^\"“”']{3,60})[\"“”']")
 _SLASH = re.compile(r"(?<![\w/])/([a-z][a-z0-9-]{2,50})\b")
 _FRONTMATTER = re.compile(r"^---\s*\n(.*?)\n---\s*\n", re.DOTALL)
 _YAML_SCALAR = re.compile(r"^(name|slug|title|description|summary)\s*:\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE)
+
+# A quoted string is only a trigger if a user could plausibly type it. Anything
+# carrying markup, punctuation structure, or a file extension is a quoted *value* —
+# a path, a placeholder, a YAML key, a frontmatter fence — not a trigger phrase.
+_TRIGGER_SHAPE = re.compile(r"^[a-z0-9][a-z0-9 \-'’,.?!]{2,59}$", re.IGNORECASE)
+_FUNCTION_WORDS = frozenset({
+    "what", "when", "where", "why", "how", "who", "which", "the", "and", "but", "for",
+    "yes", "no", "none", "all", "any", "true", "false", "todo", "tbd", "n/a",
+})
 
 
 def _tokens(text: str) -> set[str]:
@@ -59,12 +74,54 @@ def jaccard(left: set[str], right: set[str]) -> float:
     return len(left & right) / len(left | right)
 
 
-def extract_triggers(description: str) -> list[str]:
-    """Pull explicit trigger phrases: quoted phrases and /slash commands."""
+_NEW_SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
+
+
+def _trigger_clause(captured: str) -> str:
+    """Trim a captured trigger clause at the first new sentence.
+
+    The capture deliberately spans wrapped lines so multi-line trigger lists stay
+    intact, but it must not run on into the next instruction — otherwise quoted
+    *values* from the following sentence ("write results to ...") are harvested as
+    trigger phrases.
+    """
+    return _NEW_SENTENCE.split(captured, maxsplit=1)[0]
+
+
+def _plausible_trigger(phrase: str) -> bool:
+    """Reject quoted strings that are values rather than things a user would type."""
+    if not _TRIGGER_SHAPE.match(phrase):
+        return False
+    return phrase.lower() not in _FUNCTION_WORDS
+
+
+def extract_triggers(description: str, own_slug: str = "") -> list[str]:
+    """Pull the trigger phrases a skill *claims*: quoted phrases and /slash commands.
+
+    Two things a naive scan gets wrong on a real library:
+
+    - A skill that documents a prohibition ("Never invoke ``/image``") or a
+      cross-reference ("``/storyboard`` may consume this output") is not claiming
+      those commands. Only text under a prohibition is excluded, and a slash
+      command is only treated as a claim when the skill declares it in a trigger
+      context or it matches the skill's own slug.
+    - Quoted *values* — path placeholders, filenames, flags, bare function words —
+      are not trigger phrases, so they are filtered out.
+    """
+    commanded = mask_prohibitions(description)
+    sentences = [_trigger_clause(s) for s in _TRIGGER_SENTENCE.findall(commanded)]
+
     found: list[str] = []
-    for sentence in _TRIGGER_SENTENCE.findall(description) or [description]:
-        found.extend(m.strip().lower() for m in _QUOTED.findall(sentence))
+    for sentence in sentences:
+        found.extend(m.strip().lower() for m in _QUOTED.findall(sentence) if _plausible_trigger(m.strip()))
         found.extend("/" + m.lower() for m in _SLASH.findall(sentence))
+
+    # A skill always claims its own slash command, wherever it is written.
+    if own_slug:
+        own = "/" + own_slug.lower().lstrip("/")
+        if own in ("/" + m.lower() for m in _SLASH.findall(commanded)):
+            found.append(own)
+
     seen: list[str] = []
     for phrase in found:
         normalized = " ".join(phrase.split())
@@ -131,7 +188,7 @@ def load_skills(path: str) -> list[dict[str, Any]]:
 
     for skill in skills:
         corpus = f"{skill['description']}\n{skill['body']}"
-        skill["triggers"] = extract_triggers(corpus)
+        skill["triggers"] = extract_triggers(corpus, skill.get("name", ""))
         skill["tokens"] = _tokens(skill["description"] or skill["body"][:2000])
     return skills
 
